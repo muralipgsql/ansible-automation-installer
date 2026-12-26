@@ -7,8 +7,6 @@ This repository provides two installation scripts:
 1. `install_ansible.sh` – Installs Ansible on supported Linux distributions.
 2. `install-semaphore.sh` – Installs Semaphore UI on Ubuntu 24.04 with MariaDB as the database backend.
 
-The goal is to make it easy to prepare an Ansible control node and manage multiple Linux servers through a web-based automation interface.
-
 ---
 
 # 1. Overview
@@ -42,8 +40,6 @@ It provides a graphical interface for:
 - Scheduling automation
 - Viewing execution logs
 
-Semaphore UI makes Ansible automation easier to organize and operate.
-
 ---
 
 # 2. Repository Structure
@@ -52,13 +48,9 @@ Semaphore UI makes Ansible automation easier to organize and operate.
 ansible-automation-installer/
 │
 ├── README.md
-│
 ├── install_ansible.sh
-│
 ├── install-semaphore.sh
-│
 ├── LICENSE
-│
 └── .gitignore
 ```
 
@@ -75,16 +67,15 @@ Ansible uses a control-node and managed-node architecture.
 ```text
               ADMINISTRATOR
                     |
-                    |
              CONTROL NODE
                     |
-              ANSIBLE CORE
+               ANSIBLE
                     |
               INVENTORY
                     |
               PLAYBOOKS
                     |
-               SSH / SFTP
+                SSH
                     |
        +------------+------------+
        |            |            |
@@ -98,39 +89,28 @@ Ansible uses a control-node and managed-node architecture.
 
 ## Semaphore UI Architecture
 
-Semaphore UI provides a web interface for running Ansible automation.
-
 ```text
              ADMINISTRATOR
                     |
-                    v
                 WEB BROWSER
                     |
-                    v
                SEMAPHORE UI
                     |
               +-----+------+
               |            |
               v            v
            MARIADB      ANSIBLE
-              |            |
-              |         INVENTORY
-              |            |
-              |         PLAYBOOKS
-              |            |
-              |          SSH
-              |            |
-              |     +------+------+
-              |     |      |      |
-              |     v      v      v
-              |   WEB1    DB1    APP1
-              |
-              v
-         TASK / PROJECT
-          METADATA
+                           |
+                       INVENTORY
+                           |
+                       PLAYBOOKS
+                           |
+                          SSH
+                           |
+                    MANAGED SERVERS
 ```
 
-**Important:** Semaphore UI is the orchestration interface. Ansible performs the actual configuration and automation on managed servers.
+Semaphore UI is the orchestration interface. Ansible performs the actual automation on managed servers.
 
 ---
 
@@ -147,7 +127,7 @@ Supported distribution families in the script:
 | Amazon Linux 2023 | DNF |
 | Amazon Linux 2 | amazon-linux-extras |
 | Fedora | DNF |
-| RHEL | DNF / YUM |
+| RHEL | DNF |
 | Rocky Linux | DNF |
 | AlmaLinux | DNF |
 | Oracle Linux | DNF |
@@ -172,8 +152,6 @@ The script attempts native package installation first. If the distribution is un
 | Ansible | Installed automatically |
 | Python | Installed automatically |
 | Git | Installed automatically |
-| SSH | OpenSSH client |
-| Database client | MariaDB / MySQL client |
 
 ---
 
@@ -237,7 +215,279 @@ ansible-galaxy --version
 
 ---
 
-# 6. Install Semaphore UI
+# 6. Ansible Quick Start – First Automation Project
+
+After installing Ansible, create a simple project to manage your Linux servers.
+
+This example demonstrates how to connect to a remote Ubuntu server and install and start Nginx.
+
+## 6.1 Folder Structure
+
+Create the following project directory:
+
+```text
+~/ansible-project/
+│
+├── install_ansible.sh
+├── ansible.cfg
+├── inventory.ini
+├── site.yml
+└── README.md
+```
+
+Copy `install_ansible.sh` from this repository into the project directory if you want to keep the installer alongside your project.
+
+Alternatively, install Ansible using the installer from the cloned repository.
+
+## 6.2 Configure Ansible
+
+Create the file:
+
+`ansible.cfg`
+
+```ini
+[defaults]
+inventory = ./inventory.ini
+```
+
+This configuration tells Ansible to use `inventory.ini` as its default inventory file.
+
+## 6.3 Configure Inventory
+
+Create the file:
+
+`inventory.ini`
+
+Replace the example IP address and username with your actual server details.
+
+```ini
+[web]
+192.168.1.10
+
+[web:vars]
+ansible_user=ubuntu
+```
+
+Explanation:
+
+| Configuration | Purpose |
+|---|---|
+| `[web]` | Creates a group named web |
+| `192.168.1.10` | Managed server IP address |
+| `[web:vars]` | Defines variables for the web group |
+| `ansible_user=ubuntu` | SSH username |
+
+You can add more servers to the same group:
+
+```ini
+[web]
+192.168.1.10
+192.168.1.11
+192.168.1.12
+
+[web:vars]
+ansible_user=ubuntu
+```
+
+## 6.4 Create Your First Playbook
+
+Create:
+
+`site.yml`
+
+```yaml
+---
+- name: Set up web servers
+  hosts: web
+  become: true
+
+  tasks:
+    - name: Install nginx
+      ansible.builtin.package:
+        name: nginx
+        state: present
+
+    - name: Start and enable nginx
+      ansible.builtin.service:
+        name: nginx
+        state: started
+        enabled: true
+```
+
+Explanation:
+
+| Configuration | Purpose |
+|---|---|
+| `hosts: web` | Runs against servers in the web group |
+| `become: true` | Uses privilege escalation (sudo) |
+| `tasks` | Defines automation tasks |
+| `package` | Installs Nginx |
+| `service` | Starts and enables Nginx |
+
+The playbook is designed to be idempotent: running it again should not reinstall or unnecessarily change an already configured service.
+
+## 6.5 Configure SSH Authentication
+
+Ansible connects to Linux servers using SSH.
+
+Generate an SSH key on the control node:
+
+```bash
+ssh-keygen -t ed25519
+```
+
+Copy the public key to each managed server:
+
+```bash
+ssh-copy-id ubuntu@192.168.1.10
+```
+
+For multiple servers, repeat this command for each server.
+
+Test SSH access:
+
+```bash
+ssh ubuntu@192.168.1.10
+```
+
+Exit the remote server:
+
+```bash
+exit
+```
+
+## 6.6 Test Ansible Connectivity
+
+Run:
+
+```bash
+cd ~/ansible-project
+
+ansible web -m ansible.builtin.ping
+```
+
+Expected successful result:
+
+```text
+192.168.1.10 | SUCCESS => {
+    "changed": false,
+    "ping": "pong"
+}
+```
+
+This confirms that Ansible can connect to the managed server and execute its module.
+
+## 6.7 Run a Dry Run
+
+Before applying changes, validate the playbook:
+
+```bash
+ansible-playbook site.yml --syntax-check
+```
+
+Run the playbook in check mode:
+
+```bash
+ansible-playbook site.yml --check -K
+```
+
+`--check` enables Ansible check mode, which attempts to predict changes without applying them.
+
+`-K` asks for the remote sudo password when required.
+
+### Important: First-time installation behaviour
+
+On a fresh server, the dry run may report an error on the Nginx service task.
+
+This happens because:
+
+1. Nginx is not installed yet.
+2. Check mode does not actually install Nginx.
+3. The service task may attempt to inspect or manage a service that does not exist.
+
+This is expected behaviour for this type of first-time installation.
+
+A successful dry run is not guaranteed for every task or module. Some modules have limited check-mode support.
+
+## 6.8 Apply the Playbook
+
+Once you have reviewed the playbook, execute it:
+
+```bash
+ansible-playbook site.yml -K
+```
+
+Ansible will:
+
+1. Connect to the managed server.
+2. Use sudo privileges.
+3. Install Nginx.
+4. Start the Nginx service.
+5. Enable Nginx at system startup.
+
+## 6.9 Verify Nginx
+
+Connect to the managed server:
+
+```bash
+ssh ubuntu@192.168.1.10
+```
+
+Check Nginx:
+
+```bash
+sudo systemctl status nginx
+```
+
+Check whether Nginx is listening:
+
+```bash
+sudo ss -lntp | grep ':80'
+```
+
+You can also access:
+
+```text
+http://192.168.1.10
+```
+
+---
+
+# 7. Quick Start – Complete Command Sequence
+
+For convenience, here is the complete workflow.
+
+```bash
+# 1. Install Ansible (once)
+sudo bash install_ansible.sh
+
+# 2. Create an SSH key (once)
+ssh-keygen -t ed25519
+
+# 3. Copy the key to the managed server
+ssh-copy-id ubuntu@192.168.1.10
+
+# 4. Navigate to the project
+cd ~/ansible-project
+
+# 5. Test connectivity
+ansible web -m ping
+
+# 6. Validate playbook syntax
+ansible-playbook site.yml --syntax-check
+
+# 7. Run a dry run
+ansible-playbook site.yml --check -K
+
+# 8. Apply configuration
+ansible-playbook site.yml -K
+```
+
+**Note:** If the remote SSH user has passwordless sudo configured, you may not need `-K`. If sudo requires a password, keep `-K`.
+
+---
+
+# 8. Install Semaphore UI
 
 Semaphore UI provides a graphical management interface for Ansible.
 
@@ -307,7 +557,7 @@ sudo ./install-semaphore.sh --help
 
 ---
 
-# 7. What the Semaphore Installer Configures
+# 9. What the Semaphore Installer Configures
 
 The installer automates the following tasks:
 
@@ -330,8 +580,6 @@ The installer automates the following tasks:
 
 ## Database configuration
 
-Default database:
-
 ```text
 Database: semaphore
 Username: semaphore
@@ -346,21 +594,6 @@ Database credentials are stored in:
 /etc/semaphore.env
 ```
 
-## Application configuration
-
-```text
-/etc/semaphore.env
-```
-
-Permissions:
-
-```text
-root:semaphore
-640
-```
-
-The installer generates and preserves application secrets on subsequent runs.
-
 ## Application directories
 
 ```text
@@ -371,13 +604,7 @@ The installer generates and preserves application secrets on subsequent runs.
 /etc/systemd/system/semaphore.service
 ```
 
-## systemd service
-
-Service name:
-
-```text
-semaphore.service
-```
+## systemd service management
 
 Start:
 
@@ -417,7 +644,7 @@ sudo journalctl -u semaphore -f
 
 ---
 
-# 8. Access Semaphore UI
+# 10. Access Semaphore UI
 
 After successful installation, open:
 
@@ -448,17 +675,15 @@ Retrieve it with:
 sudo grep '^SEMAPHORE_ADMIN_PASSWORD=' /etc/semaphore.env
 ```
 
-Protect this file. It contains sensitive database and application credentials.
+Protect this file because it contains sensitive credentials.
 
 ---
 
-# 9. Semaphore UI Initial Configuration
+# 11. Semaphore UI Initial Configuration
 
 After logging in, configure Semaphore in this order.
 
 ## Step 1: Create a project
-
-Create a project for your infrastructure.
 
 Example:
 
@@ -474,7 +699,7 @@ The corresponding public key must be installed on those servers.
 
 ## Step 3: Create Inventory
 
-Example inventory:
+Example:
 
 ```ini
 [webservers]
@@ -495,17 +720,16 @@ Connect your Git repository containing Ansible playbooks.
 Example:
 
 ```text
-Repository:
 https://github.com/YOUR_USERNAME/ansible-playbooks.git
 ```
 
 ## Step 5: Create Environment
 
-Configure required variables, SSH settings and other execution parameters.
+Configure required variables, SSH settings and execution parameters.
 
 ## Step 6: Create Task Template
 
-Create a task template and select:
+Select:
 
 - Inventory
 - Repository
@@ -519,9 +743,9 @@ Run the task template and review execution output and logs.
 
 ---
 
-# 10. Recommended Ansible Project Structure
+# 12. Recommended Ansible Project Structure
 
-For a separate playbook repository, use the following structure:
+For a separate playbook repository, use:
 
 ```text
 ansible-playbooks/
@@ -563,53 +787,25 @@ ansible-playbooks/
 
 ---
 
-# 11. Basic Ansible Commands
+# 13. Important Ansible Commands
 
-## Check Ansible version
-
-```bash
-ansible --version
-```
-
-## Test managed server connectivity
-
-```bash
-ansible all -i inventory/production/hosts.yml -m ansible.builtin.ping
-```
-
-## Display inventory
-
-```bash
-ansible-inventory -i inventory/production/hosts.yml --list
-```
-
-## Display inventory groups
-
-```bash
-ansible-inventory -i inventory/production/hosts.yml --graph
-```
-
-## Execute a playbook
-
-```bash
-ansible-playbook -i inventory/production/hosts.yml playbooks/ping.yml
-```
-
-## Validate playbook syntax
-
-```bash
-ansible-playbook playbooks/ping.yml --syntax-check
-```
-
-## Check execution without applying changes
-
-```bash
-ansible-playbook playbooks/ping.yml --check
-```
+| Command | Purpose |
+|---|---|
+| `ansible --version` | Check Ansible version |
+| `ansible-inventory --list` | Display inventory |
+| `ansible-inventory --graph` | Display inventory groups |
+| `ansible all -m ping` | Test connectivity |
+| `ansible all -m setup` | Gather server facts |
+| `ansible-playbook site.yml` | Execute playbook |
+| `ansible-playbook site.yml --syntax-check` | Validate syntax |
+| `ansible-playbook site.yml --check` | Run in check mode |
+| `ansible-playbook site.yml -K` | Ask for sudo password |
+| `ansible-galaxy role list` | List installed roles |
+| `ansible-galaxy collection list` | List installed collections |
 
 ---
 
-# 12. Upgrade and Reinstallation
+# 14. Upgrade and Reinstallation
 
 ## Ansible
 
@@ -629,17 +825,17 @@ Run the installer again with the required version:
 sudo ./install-semaphore.sh --version 2.20.23
 ```
 
-The script reuses the existing database, database password and application secrets.
+The script reuses the existing database password and application secrets.
 
 It updates the binary and restarts the service.
 
 **Important:** If an existing installation uses the Bolt database backend, this script switches it to MariaDB but does not migrate the old Bolt data.
 
-Always back up the database and configuration before upgrading.
+Back up the database and configuration before upgrading.
 
 ---
 
-# 13. Security Recommendations
+# 15. Security Recommendations
 
 For production environments:
 
@@ -657,7 +853,7 @@ For production environments:
 
 ---
 
-# 14. Troubleshooting
+# 16. Troubleshooting
 
 ## Check Ansible installation
 
@@ -702,28 +898,27 @@ curl http://127.0.0.1:3000/api/ping
 sudo ls -l /etc/semaphore.env
 ```
 
-Do not share the complete environment file in public support requests because it contains credentials.
+Do not share the complete environment file in public support requests.
 
 ---
 
-# 15. Future Improvements
+# 17. Future Improvements
 
 Possible future additions:
 
-- Ansible installation for additional Linux distributions.
 - Automated SSH key deployment.
-- Ansible project initialization script.
 - Automated inventory generation.
 - Ansible Vault setup helper.
 - Nginx reverse proxy with HTTPS.
-- Automated Semaphore backup and restore.
+- Semaphore backup and restore.
 - Production-ready example playbooks.
 - PostgreSQL and Redis automation roles.
 - Prometheus monitoring integration.
+- Additional Linux distribution support.
 
 ---
 
-# 16. License and Disclaimer
+# 18. License and Disclaimer
 
 This repository contains installation and configuration scripts intended to simplify deployment.
 
@@ -733,26 +928,13 @@ Ansible and Semaphore UI are separate open-source projects. Refer to their respe
 
 ---
 
-# 17. Author and Contributions
-
-Contributions, improvements and bug reports are welcome.
-
-If you find an issue, open a GitHub issue with:
-
-- Operating system and version
-- Ansible version
-- Semaphore version
-- Relevant error messages
-- Installation logs (with secrets removed)
-
----
-
-# 18. GitHub Installation
+# 19. GitHub Installation
 
 Clone the repository:
 
 ```bash
 git clone https://github.com/YOUR_USERNAME/ansible-automation-installer.git
+
 cd ansible-automation-installer
 ```
 
